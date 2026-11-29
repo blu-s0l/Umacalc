@@ -31,6 +31,44 @@ def skill_tags(k):
     return [sorted({int(v) for v in re.findall(name + r"==(\d)", text) if lo <= int(v) <= hi}) for name, lo, hi in TAGS]
 
 
+# What a skill does, from its effect types: a acceleration, v velocity, h recovery, g gate
+# (start delay), p passive stat (green), n navigation (vision, lane, position), d debuff (a
+# negative effect aimed at other runners), o anything else. A skill can be several.
+KIND = {27: "v", 22: "v", 48: "v", 31: "a", 9: "h", 10: "g", 1: "p", 2: "p", 3: "p", 4: "p", 5: "p",
+        6: "n", 8: "n", 13: "n", 14: "n", 28: "n", 29: "n", 35: "n"}
+# Conditions that only hold late in the race (final corner, last straight, last spurt, the last
+# stretch by remaining distance).
+LATE = ("is_lastspurt", "is_finalcorner", "is_last_straight", "lastspurt", "remain_distance")
+
+
+def skill_kind(k):
+    """[kinds, phase]: kinds as a string of the codes above; phase 0 early, 1 mid, 2 late (the latest
+    point any of its conditions names), -1 when nothing ties it to a part of the race."""
+    kinds = []
+    for g in k.get("condition_groups", []):
+        for e in g.get("effects", []):
+            if e.get("value", 0) < 0:
+                x = "d" if e.get("target") else None   # untargeted negatives are self-penalties
+            else:
+                x = KIND.get(e.get("type"), "o")
+            if x and x not in kinds:
+                kinds.append(x)
+    text = " ".join(g.get("precondition", "") + " " + g.get("condition", "") for g in k.get("condition_groups", []))
+    ph = []
+    for var, op, val in re.findall(r"([a-z_]+)(==|>=|<=|>|<)(\d+)", text):
+        val = int(val)
+        if var.startswith(LATE):
+            if not (var.startswith("is_") and val == 0):
+                ph.append(2)
+        elif var in ("always", "activate_count_start"):   # fires at the start (Early Lead, Groundwork)
+            ph.append(0)
+        elif var.startswith("phase"):
+            ph.append(min(2, val + (1 if op == ">" else 0)))
+        elif var == "distance_rate" and op in (">=", ">"):
+            ph.append(2 if val >= 60 else 1)
+    return ["".join(kinds) or "o", max(ph) if ph else -1]
+
+
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=60) as r:
         return r.read()
@@ -112,10 +150,22 @@ def main(dl):
             used.add(u["u"])
         used.update(u["aw"])
         used.update(u["in"])
+    # Evolved skills: a card's P3 / P5 gold potential skill can evolve at the end of a career (some
+    # have two branches). ev = [[old skill, evolved skill, 1 if released on Global else 0], ...].
+    evo = {}
+    for k in raw["skills"]:
+        p = k.get("pre_evo")
+        if p and "card_id" in p:
+            evo.setdefault(p["card_id"], []).append([p["old"], k["id"], 0 if "en" in (k.get("unreleased") or []) else 1])
+    evo_ids = set()
+    for u in umas:
+        u["ev"] = sorted(e for e in evo.get(u["id"], []) if e[0] in u["aw"])
+        evo_ids.update(e[1] for e in u["ev"])
     skills = {}
     for k in raw["skills"]:
-        if k["id"] in used:
-            skills[k["id"]] = [k.get("name_en") or k.get("enname") or k.get("jpname"), k.get("rarity", 1)] + skill_tags(k)
+        if k["id"] in used or k["id"] in evo_ids:
+            skills[k["id"]] = ([k.get("name_en") or k.get("enname") or k.get("jpname"), k.get("rarity", 1)]
+                               + skill_tags(k) + skill_kind(k))
 
     # White sparks that can actually be inherited: GameTora's factor list, not every skill (a
     # trainee's own evolved skills, e.g. "Best in Japan", have no spark; nor do gold skills: the
@@ -172,6 +222,8 @@ def main(dl):
         fh.write(js)
     print(f"data.js: {len(umas)} trainees, {len(sups)} supports, {len(skills)} skills, {len(js)//1024} KB")
     print(f"white sparks: {len(wf['skill'])} skills, {len(wf['race'])} races, {len(wf['scen'])} scenarios")
+    evs = [e for u in umas for e in u["ev"]]
+    print(f"evolved skills: {len(evs)} ({sum(e[2] for e in evs)} on Global) across {sum(1 for u in umas if u['ev'])} trainees")
     # index.html loads data.js?v=<built>, so a browser never pairs a new page with a cached old data.js.
     page = os.path.join(os.path.dirname(dest), "index.html")
     with open(page, encoding="utf-8", newline="") as fh:

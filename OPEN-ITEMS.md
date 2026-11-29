@@ -23,6 +23,27 @@ Umamusume: Pretty Derby (Global). One `index.html` in the house style from
 
 ## Decided
 
+- **Team builder: evolved skills and skill values** (2026-11-29; Steve: always assume evolved,
+  and weigh skills by how useful their kind is).
+  - *Evolution* (GameTora `pre_evo`): each card's P3 and P5 gold potential skills can evolve at the
+    end of a career, some with two branches. data.js `u.ev = [[old, evolved, onGlobal]]`; once the
+    potential level unlocks the old skill, the slot counts the evolved branch worth most there.
+    Always assumed (no cost). None is on Global yet, so it only shows with Include JP-only until a
+    data refresh after GameTora marks them released. Aptitudes never change with evolution.
+  - *Skill kinds* (build_data `skill_kind`, from effect types): acceleration 31, velocity 27/22/48,
+    recovery 9, gate 10, passive stat 1-5, navigation 6/8/13/14/28/29/35, debuff = a negative
+    effect aimed at others; plus the race phase from the conditions (late: final corner, last
+    straight/spurt, remaining distance, phase ≥ 2; early: always / start count).
+  - *Values* (Settings → Skill value ×): acceleration 1.5, velocity 1.2, recovery 1, gate 1,
+    passive 0.8, navigation 0.3, debuff 0.2, other 0.5. Timing (`SK_TIME`): acceleration ×1 start,
+    ×0.5 mid, ×1.2 late; velocity ×0.6 / 0.9 / 1.2; recovery ×0.8 late. Recovery by race
+    (`SK_HEAL`): Sprint 0.4, Mile and Dirt 0.7, Medium 1, Long 1.3. Several kinds: best in full,
+    the rest at half. Sources: games.gg skill tier list (Nov 2026), GuruGamer Team Trials guide.
+  - Skills that work anywhere now count too (they separate trainees even if not slots), so the
+    defaults came down to Normal 1 / Gold 2 to keep the spread about where it was (Global trainees
+    at P5: SD ~3.5 points across trainees, as before; one grade step ~7). Saved settings still on 1.5 / 3 move automatically.
+  - Teams table Skills column shows the skill points; hover lists each skill and its points.
+
 - **Trials: Clear matches, and the support card bonus** (2026-11-29; Steve asked).
   - *Clear matches* (under the Matches log) deletes every match and the settled-replacement marks;
     the lineup, copy numbers and support bonus stay. Delete Trials data still wipes everything.

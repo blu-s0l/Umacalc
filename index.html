@@ -378,7 +378,7 @@ details.hsk td.mono{white-space:nowrap}
 </div>
 <div class="modal" id="modal"><div class="modalcard" id="modalcard"></div></div>
 <button class="totop" id="totop" aria-label="Back to top"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-<script src="data.js?v=2026-11-25"></script>
+<script src="data.js?v=2026-11-29"></script>
 <script>
 "use strict";
 const VERSION = "0.7";
@@ -457,19 +457,25 @@ const STYLES = [{n: "Front", i: 6}, {n: "Pace", i: 7}, {n: "Late", i: 8}, {n: "E
 // - ttMA: matches in the trend chart's moving average.
 // - ttAce: the ace bonus % already inside entered scores; taken back out before runners are compared
 //   for the ace role (0 if scores are entered before the bonus).
-// - skN / skG: points per own skill tied to the slot's distance, style or surface (normal / gold or
-//   unique). A trainee with two Mile skills scores a few points more in Mile; about a B at most.
+// - skN / skG: points per own skill that can fire in the slot (normal / gold, unique or evolved),
+//   times its Skill value. A skill tied to a distance, style or surface counts only where it fits.
+// - sv: Skill value by kind (see SK_TIME in the Teams code): acceleration, velocity, recovery, gate,
+//   passive stat, navigation, debuff, other.
 // - skU: points per 100 Team Trials points a unique activation is worth above a 1★'s (UNIQ_PTS),
 //   counted wherever the unique can fire. Default 1: a 5★ gets +7, a 3★ +5 over a 1★.
-const CFG_DEF = {g: {S: 1.03, A: 1, B: .93, C: .6, D: .3, E: .1, F: .05, G: .02}, fix: .85, pref: 8, grow: .6, base: .25, skN: 1.5, skG: 3, ttN: 15, ttRisk: .5, ttMA: 8, skU: 1, ttAce: 10,
-                 w: DISTS.map(d => d.w.slice())};
+const CFG_DEF = {g: {S: 1.03, A: 1, B: .93, C: .6, D: .3, E: .1, F: .05, G: .02}, fix: .85, pref: 8, grow: .6, base: .25, skN: 1, skG: 2, ttN: 15, ttRisk: .5, ttMA: 8, skU: 1, ttAce: 10,
+                 sv: {a: 1.5, v: 1.2, h: 1, g: 1, p: .8, n: .3, d: .2, o: .5}, w: DISTS.map(d => d.w.slice())};
 const cfg = () => root.cfg;
 function cfgNorm(c) {
   const d = JSON.parse(JSON.stringify(CFG_DEF));
   if (!c || typeof c !== "object") return d;
   const num = (v, def) => typeof v === "number" && isFinite(v) && v >= 0 ? v : def;
   for (const g in d.g) d.g[g] = num(c.g && c.g[g], d.g[g]);
+  for (const k in d.sv) d.sv[k] = num(c.sv && c.sv[k], d.sv[k]);
   for (const k of ["fix", "pref", "grow", "base", "skN", "skG", "ttN", "ttRisk", "ttMA", "skU", "ttAce"]) d[k] = num(c[k], d[k]);
+  // 2026-11-29: skills that work anywhere now count too, so the skill weights came down to keep their
+  // spread about where it was. Settings saved before then (no sv) on the old defaults move with them.
+  if (!c.sv && c.skN === 1.5 && c.skG === 3) { d.skN = CFG_DEF.skN; d.skG = CFG_DEF.skG; }
   d.w = d.w.map((row, di) => row.map((v, i) => num(c.w && c.w[di] && c.w[di][i], v)));
   return d;
 }
@@ -1011,7 +1017,7 @@ function slotFit(u, star, di, si, minG) {
   // Star level: a higher-star unique earns more Team Trials points each time it fires.
   const uq = sk.uniq ? c.skU * ((UNIQ_PTS[star] || UNIQ_PTS[1]) - UNIQ_PTS[1]) / 100 : 0;
   const sc = 100 * m + (stat - 85) * c.base + grow * c.grow + sk.pts + uq;
-  return {sc, g, sp, sk: sk.hit};
+  return {sc, g, sp, sk: sk.hit, skp: sk.pts};
 }
 // Team Trials points per unique-skill activation, by star level (GameTora's scoring table). Star
 // rank sets the starting level (1★ Lv1, 2★ Lv2, 3★ Lv1, 4★ Lv2, 5★ Lv3) and the three career fan
@@ -1023,20 +1029,40 @@ function skTagFit(s, dist, style, ground) {
   if (!ds.length && !ss.length && !gs.length) return null;
   return !((ds.length && !ds.includes(dist)) || (ss.length && !ss.includes(style)) || (gs.length && !gs.includes(ground)));
 }
-// Skills that favour a slot: the trainee's unique and innate skills plus the potential skills its
-// potential level has unlocked. A skill counts only when it names a distance, style or surface
-// and the slot has it; skills that work anywhere don't move anyone between slots.
+// What a skill is worth in a slot. The data gives each skill its kinds (a acceleration, v velocity,
+// h recovery, g gate, p passive stat, n navigation, d debuff, o other) and the part of the race it
+// fires in (0 early, 1 mid, 2 late, -1 anywhere). Settings → Skill value sets each kind; timing and,
+// for recovery, the race's length scale it. From the community consensus (games.gg tier list,
+// Nov 2026; GuruGamer's Team Trials guide): acceleration pays at the start and at the start of the
+// late race, little mid-race; velocity is worth most late; recovery matters over Medium and Long
+// and before the late race; debuffs and navigation rarely pay; passives and gate skills always
+// fire, which Team Trials scoring rewards.
+const SK_TIME = {a: [1, .5, 1.2, .9], v: [.6, .9, 1.2, 1], h: [1, 1.1, .8, 1]};   // early, mid, late, anywhere
+const SK_HEAL = [.4, .7, 1, 1.3, .7];                                         // Sprint, Mile, Medium, Long, Dirt
+// A skill with several kinds counts its best one in full and the rest at half.
+function skVal(s, di, dist, style, ground) {
+  if (skTagFit(s, dist, style, ground) === false) return 0;
+  const c = cfg(), ti = s[6] == null || s[6] < 0 ? 3 : s[6];
+  const vs = [...(s[5] || "o")].map(k => (c.sv[k] ?? c.sv.o) * (SK_TIME[k] ? SK_TIME[k][ti] : 1) * (k === "h" ? SK_HEAL[di] : 1)).sort((a, b) => b - a);
+  return (s[1] >= 2 ? c.skG : c.skN) * vs.reduce((a, v, i) => a + (i ? v / 2 : v), 0);
+}
+// Evolutions a trainee can reach: old potential skill → evolved branches (Global ones, or all of
+// them with Include JP-only on). Evolving costs nothing extra, so it is always assumed.
+const evoOf = u => { const m = new Map(); for (const [old, nw, gl] of u.ev || []) if ((gl || root.set.jp) && D.skills[nw]) m.set(old, (m.get(old) || []).concat(nw)); return m; };
+// Skills a trainee brings to a slot: its unique and innate skills plus the potential skills its
+// potential level has unlocked, each evolved where it can be (the branch worth most in this slot).
+// Each counts by its Skill value where it can fire; a skill tied to a distance, style or surface
+// counts only in slots that have it. hit = [[skill id, points], ...].
 function skillFit(u, di, si) {
-  const c = cfg(), o = root.umas[u.id], pot = o ? o.p : 1;
+  const o = root.umas[u.id], pot = o ? o.p : 1, evo = evoOf(u);
   const dist = di < 4 ? di + 1 : 2, ground = di === 4 ? 2 : 1, style = si + 1;   // Dirt runs a mile
   let pts = 0;
   const hit = [];
   for (const id of [u.u, ...u.in, ...u.aw.filter((_, k) => pot >= k + 2)]) {
-    const s = id && D.skills[id];
-    if (!s) continue;
-    if (!skTagFit(s, dist, style, ground)) continue;
-    pts += s[1] >= 2 ? c.skG : c.skN;
-    hit.push(id);
+    if (!id || !D.skills[id]) continue;
+    let best = [id, 0];
+    for (const x of evo.get(id) || [id]) { const v = skVal(D.skills[x], di, dist, style, ground); if (v > best[1]) best = [x, v]; }
+    if (best[1] > 0) { pts += best[1]; hit.push(best); }
   }
   // uniq: the unique can fire in this slot (it works anywhere or its tags match).
   const us = u.u && D.skills[u.u];
@@ -1250,7 +1276,7 @@ function drawTeamOut() {
     body += `<tr><td class="dh" colspan="8">${d.n}${d.n === "Dirt" ? " · Mile" : ""}<span class="muted" style="letter-spacing:0;text-transform:none;font-weight:400"> ${ms.length}/3</span></td></tr>`;
     order.forEach(m => {
       body += `<tr><td>${STYLES[m.si].n}${m === ace ? ` <span class="ace">Ace</span>` : ""}</td><td>${uName(m.u)}</td><td class="num">${uStar(m.u)}★</td>
-        <td class="apt">${m.f.g.map(gr).join("")}</td><td class="num">${m.f.sp ? "+" + m.f.sp : ""}</td><td class="num"${m.f.sk.length ? ` title="${esc(m.f.sk.map(skName).join(", "))}"` : ""}>${m.f.sk.length || ""}</td>
+        <td class="apt">${m.f.g.map(gr).join("")}</td><td class="num">${m.f.sp ? "+" + m.f.sp : ""}</td><td class="num"${m.f.sk.length ? ` title="${esc(m.f.sk.map(([id, v]) => `${skName(id)} +${v.toFixed(1)}`).join("\n"))}"` : ""}>${m.f.skp ? f1(m.f.skp) : ""}</td>
         <td class="num gold">${f1(m.f.sc)}${pinned.has(m.c) ? " ⚑" : pool.prefs.has(m.u.id) ? " ♡" : ""}</td><td class="bench">${bench(di, m.si)}</td></tr>`;
     });
   });
@@ -2364,8 +2390,9 @@ VIEWS.settings = () => {
     fix: "Extra multiplier for each aptitude below A after the first, so a slot needing several fixes costs more than one needing a single fix.",
     grow: "Points per 1% of growth bonus, weighted by the race's stats. At 0.6 a fitting 20% bonus is worth about one B.",
     base: "Points per base-stat point above 85 at your star level, weighted by the race's stats. A light tiebreak.",
-    skN: "Points for each of the trainee's own normal skills tied to the slot's distance, style or surface.",
-    skG: "Points for each of the trainee's own gold or unique skills tied to the slot's distance, style or surface.",
+    skN: "Points for each of the trainee's own normal skills that can fire in the slot, times its Skill value. A skill tied to a distance, style or surface counts only where it fits.",
+    skG: "Points for each of the trainee's own gold, unique or evolved skills that can fire in the slot, times its Skill value. Potential skills that can evolve always count as evolved.",
+    sv: "What each kind of skill is worth, times Normal or Gold skill. Timing scales it: acceleration ×1.2 at the late-race start, ×1 at the start, ×0.5 mid-race; velocity ×1.2 late, ×0.6 early; recovery ×0.8 late. Recovery also scales by race: Sprint ×0.4, Mile and Dirt ×0.7, Long ×1.3. A skill with several kinds counts its best in full, the rest at half.",
     skU: "Points per 100 Team Trials points a unique skill activation earns above a 1★'s, wherever the unique can fire. Per activation: 1★ 1,900, 2★ 2,000, 3★ 2,400, 4★ 2,500, 5★ 2,600 (all career level-ups assumed). At 1, a 5★ gets +7 and a 3★ +5.",
     grade: "Multiplier on a slot's score for each of its three aptitudes: surface, distance and style. A is 1; anything below A costs points.",
     w: "How much each stat counts in each race, for base stats and growth bonuses alike. Only the ratios within a row matter.",
@@ -2382,12 +2409,15 @@ VIEWS.settings = () => {
       <div><label>Each extra fix ×${tip(T.fix)}</label>${num("fix", c.fix)}</div>
       <div><label>Growth weight${tip(T.grow)}</label>${num("grow", c.grow)}</div>
       <div><label>Base stat weight${tip(T.base)}</label>${num("base", c.base)}</div>
-      <div><label>Skill match${tip(T.skN)}</label>${num("skN", c.skN)}</div>
-      <div><label>Gold skill match${tip(T.skG)}</label>${num("skG", c.skG)}</div>
+      <div><label>Normal skill${tip(T.skN)}</label>${num("skN", c.skN)}</div>
+      <div><label>Gold skill${tip(T.skG)}</label>${num("skG", c.skG)}</div>
       <div><label>Unique star level${tip(T.skU)}</label>${num("skU", c.skU)}</div>
     </div>
     <div class="head" style="margin-top:16px">Aptitude grade ×${tip(T.grade)}</div>
     <div class="fields sfields">${[..."SABCDEFG"].map(g => `<div><label>${g}</label>${num("g." + g, c.g[g])}</div>`).join("")}</div>
+    <div class="head" style="margin-top:16px">Skill value ×${tip(T.sv)}</div>
+    <div class="fields sfields">${[["a", "Acceleration"], ["v", "Velocity"], ["h", "Recovery"], ["g", "Gate"], ["p", "Passive"], ["n", "Navigation"], ["d", "Debuff"], ["o", "Other"]]
+      .map(([k, l]) => `<div><label>${l}</label>${num("sv." + k, c.sv[k])}</div>`).join("")}</div>
     <div class="head" style="margin-top:16px">Stat weights${tip(T.w)}</div>
     <div class="scroll"><table class="swt"><thead><tr><th>Race</th>${STAT.map(s => `<th class="num">${s}</th>`).join("")}</tr></thead><tbody>
       ${DISTS.map((d, di) => `<tr><td>${d.n}</td>${c.w[di].map((v, i) => `<td>${num(`w.${di}.${i}`, v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>

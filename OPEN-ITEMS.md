@@ -35,6 +35,10 @@ Umamusume: Pretty Derby (Global). One `index.html` in the house style from
     the ace part. The match log shows totals as entered. The relative-score test and Best ace
     were already immune (same bonus within a match).
   - Fixed on the way: a failed Add (missing score or place) no longer wipes what was typed.
+- **No opponent rating bonus** (2026-11-29; Steve). It is a per-match % (GameTora: ~50% at 100k
+  opponent rating, ~80% at 150k) but the game only shows it inside each point breakdown, so
+  entering it would mean digging through every score. Left off: the relative-score verdicts, Best
+  ace and Top % cancel it anyway; raw averages carry it as noise.
 
 - **Compare can weigh two kept entries** (2026-11-25; Steve asked). A Candidate select next to
   Existing: "New" (the editable draft, as before) or any other kept entry, grouped by tier, so a

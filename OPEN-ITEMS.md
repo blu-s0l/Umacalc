@@ -23,6 +23,19 @@ Umamusume: Pretty Derby (Global). One `index.html` in the house style from
 
 ## Decided
 
+- **Trials: Clear matches, and the support card bonus** (2026-11-29; Steve asked).
+  - *Clear matches* (under the Matches log) deletes every match and the settled-replacement marks;
+    the lineup, copy numbers and support bonus stay. Delete Trials data still wipes everything.
+  - *Support bonus %* sits in the Add match header. It is today's account-wide bonus (levelled
+    support cards, max 50%), saved on each new match (`r.sb`) and shown in the log's Bonus column.
+    Editing a match edits only that match's bonus; blank = not recorded, counted as today's.
+  - GameTora: score modifiers add, so a score = base × (1 + bonus + ace bonus). Every figure
+    compared across matches (averages, spread, sparklines, charts, races, team, replacement
+    Before/After/Race Δ/Team Δ) restates each score at today's bonus (`scNow`); `aceAdj` removes
+    the ace part. The match log shows totals as entered. The relative-score test and Best ace
+    were already immune (same bonus within a match).
+  - Fixed on the way: a failed Add (missing score or place) no longer wipes what was typed.
+
 - **Compare can weigh two kept entries** (2026-11-25; Steve asked). A Candidate select next to
   Existing: "New" (the editable draft, as before) or any other kept entry, grouped by tier, so a
   grand-parent can be weighed against a parent. With a kept candidate the buttons become

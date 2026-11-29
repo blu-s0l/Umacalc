@@ -1913,16 +1913,20 @@ VIEWS.hints = () => { view.innerHTML = `<div id="pH"></div>`; drawHints(); };
 // Versions: in Team Trials you run trained copies, so "upgrading" is often a newly trained copy of
 // the same card. `ver` holds each card's current copy number (1 when absent), and every entry
 // stores the copy it was (e.v), so copy 2 is tested against copy 1 like any other swap.
+// Support card bonus %: root.tt.sb is today's, a match's own (r.sb) is what it was entered with.
+// (a function declaration: normalize() runs ttNorm before this part of the script is reached)
+function sbOk(v) { return v == null || v === "" || !isFinite(+v) ? null : Math.min(100, Math.max(0, Math.round(+v * 100) / 100)); }
 function ttNorm(x) {
-  const d = {lineup: DISTS.map(() => [null, null, null]), rounds: [], ver: {}, done: {}, seeded: !!(x && x.seeded)};
+  const d = {lineup: DISTS.map(() => [null, null, null]), rounds: [], ver: {}, done: {}, sb: 0, seeded: !!(x && x.seeded)};
   if (!x || typeof x !== "object") return d;
+  d.sb = sbOk(x.sb) ?? 0;
   if (Array.isArray(x.lineup)) d.lineup = DISTS.map((_, di) => [0, 1, 2].map(k => {
     const v = x.lineup[di] && x.lineup[di][k]; return UBY[v] ? v : null; }));
   // e.a = 1 for the race's ace. Recorded since 2026-10-22; older matches were saved in lineup order
   // with the ace first, so the first runner of each race in them is its ace.
   if (Array.isArray(x.rounds)) d.rounds = x.rounds.filter(r => r && Array.isArray(r.e)).map(r => {
-    const first = new Set();
-    return {t: +r.t || 0, e: r.e.filter(e => e && UBY[e.id] && e.di >= 0 && e.di < 5).map(e => ({id: e.id, di: e.di, sc: +e.sc || 0,
+    const first = new Set(), sb = sbOk(r.sb);
+    return {t: +r.t || 0, ...(sb != null ? {sb} : {}), e: r.e.filter(e => e && UBY[e.id] && e.di >= 0 && e.di < 5).map(e => ({id: e.id, di: e.di, sc: +e.sc || 0,
       pl: +e.pl || 0, v: Math.max(1, +e.v || 1), a: "a" in e ? (e.a ? 1 : 0) : first.has(e.di) ? 0 : (first.add(e.di), 1)}))};
   });
   if (x.ver && typeof x.ver === "object") for (const id in x.ver) if (UBY[id] && +x.ver[id] > 1) d.ver[id] = Math.round(+x.ver[id]);
@@ -1970,11 +1974,22 @@ const roleOk = role => e => role === "ace" ? !!e.a : role === "non" ? !e.a : tru
 const ACE_TIP_ON = "This runner is the race's ace. Click A on another runner to swap them: that runner moves into this first slot and this one takes their old slot.";
 const ACE_TIP_OFF = "Make ace: swaps this runner with the current ace, so the two trade slots. Only the order changes: no replacement is logged, and copy numbers and stats stay with each trainee.";
 const ROLES = [["all", "All"], ["ace", "Ace"], ["non", "Not ace"]];
-const raceTotal = (r, di) => r.e.filter(e => e.di === di).reduce((a, e) => a + e.sc, 0);
-const teamTotal = r => r.e.reduce((a, e) => a + e.sc, 0);
-// A score with the ace's bonus taken back out (Settings → Ace bonus %), so the role never counts
-// as the runner's own strength.
-const aceAdj = e => e.a ? e.sc / (1 + cfg().ttAce / 100) : e.sc;
+// Support card bonus: a % on every runner's score, added to (not multiplied with) the ace bonus,
+// that grows as cards are levelled, so old scores read low. Every figure compared across matches
+// restates each score at today's bonus (root.tt.sb) from its match's own (r.sb); a match with no
+// recorded bonus counts as already at today's. ttIdx() maps entries to their match first.
+const ttM = new WeakMap();
+const ttIdx = () => root.tt.rounds.forEach(r => r.e.forEach(e => ttM.set(e, r)));
+const sbOf = e => { const r = ttM.get(e); return r && r.sb != null ? r.sb : root.tt.sb; };
+const ttBase = e => e.sc / (1 + (sbOf(e) + (e.a ? cfg().ttAce : 0)) / 100);
+const scNow = e => ttBase(e) * (1 + (root.tt.sb + (e.a ? cfg().ttAce : 0)) / 100);
+// The log shows totals as entered (f = asEntered); everything else uses scNow.
+const asEntered = e => e.sc;
+const raceTotal = (r, di, f = scNow) => r.e.filter(e => e.di === di).reduce((a, e) => a + f(e), 0);
+const teamTotal = (r, f = scNow) => r.e.reduce((a, e) => a + f(e), 0);
+// A score at today's support bonus with the ace's bonus taken back out (Settings → Ace bonus %),
+// so the role never counts as the runner's own strength.
+const aceAdj = e => ttBase(e) * (1 + root.tt.sb / 100);
 // Scores drift up over time, so swaps are judged on an inflation-free figure: the trainee's score
 // as a share of the average of the other 14 in that same match (1.10 = 10% above teammates), all
 // with the ace bonus removed.
@@ -2060,7 +2075,8 @@ const maN = () => Math.max(1, Math.round(cfg().ttMA));
 // of role. role limits the points (and so the average) to ace runs or the rest.
 function ttChart(id, di, k, role = UI.ttRole) {
   const v = curV(id), pts = [], MA_N = maN(), ok = roleOk(role);
-  root.tt.rounds.forEach((r, mi) => r.e.forEach(e => { if (e.id === id && e.di === di && (e.v || 1) === v && e[k] && ok(e)) pts.push([mi + 1, e[k], e.a]); }));
+  ttIdx();
+  root.tt.rounds.forEach((r, mi) => r.e.forEach(e => { if (e.id === id && e.di === di && (e.v || 1) === v && e[k] && ok(e)) pts.push([mi + 1, k === "sc" ? scNow(e) : e[k], e.a]); }));
   const ma = pts.map((_, i) => { const w = pts.slice(Math.max(0, i - MA_N + 1), i + 1); return w.reduce((a, p) => a + p[1], 0) / w.length; });
   const pl = k === "pl", W = 700, H = 300, L = 62, Rm = 14, T = 12, B = 38;
   const xs = pts.map(p => p[0]), all = pts.map(p => p[1]).concat(ma);
@@ -2104,8 +2120,10 @@ VIEWS.trials = () => {
     <div class="card scroll" id="ttRaces"></div><div class="card scroll" id="ttSwaps"></div><div class="card scroll" id="ttLog"></div>`;
   drawTrials();
 };
-function drawTrials() {
+// keepEntry: leave the Add match form alone (a bonus change mustn't wipe scores being typed).
+function drawTrials(keepEntry) {
   const L = root.tt.lineup, R = root.tt.rounds, N = ttWin();
+  ttIdx();
   // Lineup
   const owned = ownedUmas().sort((a, b) => a.n.localeCompare(b.n) || a.t.localeCompare(b.t));
   // Lineup trainees you don't own in the app still show, so a lineup is never silently blanked.
@@ -2121,12 +2139,12 @@ function drawTrials() {
         ${id ? `<span class="mono muted">v${v}</span><button class="x" data-act="ttver" data-id="${id}" data-d="${fresh ? -1 : 1}" title="${fresh ? "Undo new copy" : "New trained copy"}">${fresh ? "−v" : "+v"}</button>
           <button class="acet${k === 0 ? " on" : ""}" data-act="ttmkace" data-di="${di}" data-k="${k}" aria-label="${k === 0 ? "Ace" : "Make ace"}" data-tip="${k === 0 ? ACE_TIP_ON : ACE_TIP_OFF}">A</button>` : ""}</div>`; }).join("")}</div>`).join("")}</div>
     ${dup ? `<div class="banner amber" style="margin-top:10px">A trainee appears twice</div>` : ""}`;
-  drawTtEntry();
+  if (!keepEntry) drawTtEntry();
   // Trainees in the current lineup, over the last N matches each ran in that race.
   const rows = [];
   DISTS.forEach((d, di) => L[di].forEach(id => { if (id) {
     // Current trained copy only: an older copy's results say nothing about this one.
-    const es = ttOf(R, id, di, curV(id)).filter(roleOk(UI.ttRole)).slice(-N), s = stat(es.map(e => e.sc)), p = stat(es.filter(e => e.pl).map(e => e.pl));
+    const es = ttOf(R, id, di, curV(id)).filter(roleOk(UI.ttRole)).slice(-N), s = stat(es.map(scNow)), p = stat(es.filter(e => e.pl).map(e => e.pl));
     rows.push({id, di, es, s, p, risk: s ? s.m - cfg().ttRisk * s.sd : null});
   }}));
   const ms = rows.filter(r => r.s).map(r => r.s.m), lo = Math.min(...ms), hi = Math.max(...ms);
@@ -2140,7 +2158,7 @@ function drawTrials() {
   rows.forEach((r, i) => {
     r.i = i; r.rk = order.indexOf(r) + 1;
     r.pls = r.es.filter(e => e.pl).map(e => e.pl);
-    r.slope = r.s && r.s.m ? slope(r.es.map(e => e.sc)) / r.s.m : 0;
+    r.slope = r.s && r.s.m ? slope(r.es.map(scNow)) / r.s.m : 0;
     r.pslope = -slope(r.pls);
   });
   // Ace pick. The ace earns +10% of their own points, so the best ace is simply the race's highest
@@ -2226,13 +2244,13 @@ function drawTrials() {
         <td class="num">${off(r.offAll)}</td><td class="num">${off(r.offRace)}</td>
         <td class="num">${r.s && r.s.n > 1 ? n(r.s.sd) : ""}</td><td class="num">${r.s && r.s.n > 1 ? (r.s.cv * 100).toFixed(0) + "%" : ""}</td>
         <td class="num">${r.s ? n(r.s.hi) : ""}</td><td class="num">${r.s ? n(r.s.lo) : ""}</td>
-        <td>${sparkBtn(r, "sc", spark(r.es.map(e => e.sc)))}</td><td class="num">${r.p ? r.p.m.toFixed(2) : ""}</td><td class="num">${r.topPct == null ? "" : r.topPct.toFixed(0) + "%"}</td>
+        <td>${sparkBtn(r, "sc", spark(r.es.map(scNow)))}</td><td class="num">${r.p ? r.p.m.toFixed(2) : ""}</td><td class="num">${r.topPct == null ? "" : r.topPct.toFixed(0) + "%"}</td>
         <td>${sparkBtn(r, "pl", spark(r.pls, true))}</td><td class="num${rk === 1 ? " gold" : ""}">${rk || ""}</td></tr>`; }).join("") || `<tr><td colspan="16" class="muted">—</td></tr>`}</tbody></table>`;
   // Races and team, per match, over the last N matches.
   const last = R.slice(-N);
   const rs = DISTS.map((d, di) => ({d, s: stat(last.filter(r => r.e.some(e => e.di === di)).map(r => raceTotal(r, di))),
     p: stat(last.flatMap(r => r.e.filter(e => e.di === di && e.pl).map(e => e.pl)))}));
-  const rm = rs.filter(x => x.s).map(x => x.s.m), rlo = Math.min(...rm), rhi = Math.max(...rm), ts = stat(last.map(teamTotal));
+  const rm = rs.filter(x => x.s).map(x => x.s.m), rlo = Math.min(...rm), rhi = Math.max(...rm), ts = stat(last.map(r => teamTotal(r)));
   $("ttRaces").innerHTML = `<div class="head">Races<span class="vbar">|</span>Last ${N}</div>
     <table><thead><tr><th>Race</th><th class="num">Avg</th><th class="num">Norm</th><th class="num">SD</th><th class="num">High</th><th class="num">Low</th><th class="num">Place</th></tr></thead><tbody>
     ${rs.map(x => `<tr><td>${x.d.n}</td><td class="num gold">${x.s ? n(x.s.m) : ""}</td><td class="num">${x.s && rhi > rlo ? ((x.s.m - rlo) / (rhi - rlo) * 100).toFixed(1) + "%" : ""}</td>
@@ -2269,8 +2287,8 @@ function drawTrials() {
     const v = verdict(ar, br), need = needMore(ar, br);
     const needTxt = v === "Better" || v === "Worse" || need === undefined ? "" : need === null ? "can't confirm" : need > 100 ? "100+" : need ? `~${need}` : "";
     const ra = before.map(r => raceTotal(r, c.di)), rb = after.map(r => raceTotal(r, c.di));
-    const ta = before.map(teamTotal), tb = after.map(teamTotal);
-    const sa = stat(a.map(e => e.sc)), sb = stat(b.map(e => e.sc));
+    const ta = before.map(r => teamTotal(r)), tb = after.map(r => teamTotal(r));
+    const sa = stat(a.map(scNow)), sb = stat(b.map(scNow));
     const pa = stat(a.filter(e => e.pl).map(e => e.pl)), pb = stat(b.filter(e => e.pl).map(e => e.pl));
     return `<tr${st ? ' class="off"' : ""}><td class="num">${c.at + 1}</td><td>${DISTS[c.di].n}</td><td>${who}</td>
       <td class="num">${sa ? n(sa.m) : ""}<span class="muted"> ${sa ? sa.n : ""}</span></td><td class="num">${sb ? n(sb.m) : ""}<span class="muted"> ${sb ? sb.n : ""}</span></td>
@@ -2287,11 +2305,13 @@ function drawTrials() {
   // Match log, newest first.
   // Collapsible like the Planner's sections (state kept in root.plan.open under "ttLog").
   $("ttLog").innerHTML = sect("ttLog", `Matches<span class="vbar">|</span>${R.length}`, `
-    <table><thead><tr><th class="num">#</th><th>Date</th><th class="num">Team</th>${DISTS.map(d => `<th class="num">${d.n}</th>`).join("")}<th></th></tr></thead><tbody>
+    <table><thead><tr><th class="num">#</th><th>Date</th><th class="num">Bonus</th><th class="num">Team</th>${DISTS.map(d => `<th class="num">${d.n}</th>`).join("")}<th></th></tr></thead><tbody>
     ${R.map((r, i) => `<tr${UI.ttEdit === i ? ' class="sorted"' : ""}><td class="num">${i + 1}</td><td class="mono">${r.t ? new Date(r.t).toISOString().slice(0, 10) : ""}</td>
-      <td class="num gold">${n(teamTotal(r))}</td>${DISTS.map((d, di) => { const was = i && aceOf(R[i - 1], di), now = aceOf(r, di);
-        return `<td class="num">${was && now && was !== now ? `<span class="ace" style="margin:0 6px 0 0" title="Ace: ${esc(UBY[was].n)} → ${esc(UBY[now].n)}">A</span>` : ""}${n(raceTotal(r, di))}</td>`; }).join("")}
-      <td><button class="small" data-act="ttedit" data-i="${i}">Edit</button> <button class="x" data-act="ttdel" data-i="${i}">×</button></td></tr>`).reverse().join("") || `<tr><td colspan="9" class="muted">—</td></tr>`}</tbody></table>`);
+      <td class="num">${r.sb != null ? r.sb + "%" : `<span class="gz">—</span>`}</td>
+      <td class="num gold">${n(teamTotal(r, asEntered))}</td>${DISTS.map((d, di) => { const was = i && aceOf(R[i - 1], di), now = aceOf(r, di);
+        return `<td class="num">${was && now && was !== now ? `<span class="ace" style="margin:0 6px 0 0" title="Ace: ${esc(UBY[was].n)} → ${esc(UBY[now].n)}">A</span>` : ""}${n(raceTotal(r, di, asEntered))}</td>`; }).join("")}
+      <td><button class="small" data-act="ttedit" data-i="${i}">Edit</button> <button class="x" data-act="ttdel" data-i="${i}">×</button></td></tr>`).reverse().join("") || `<tr><td colspan="10" class="muted">—</td></tr>`}</tbody></table>
+    ${R.length ? `<div class="row" style="margin-top:10px"><button class="small danger" data-act="ttclear">Clear matches</button></div>` : ""}`);
 }
 // Entry form: 15 rows of score + placement. A new match takes the current lineup; editing an old
 // one keeps that match's own trainees.
@@ -2301,7 +2321,11 @@ function drawTtEntry(msgText) {
   const src = edit ? edit.e : DISTS.flatMap((d, di) => root.tt.lineup[di].map((id, k) => id && {id, di, sc: "", pl: "", a: k === 0 ? 1 : 0}));
   const ready = src.length === 15 && src.every(Boolean);
   const fmt = v => v === "" || v == null ? "" : String(v);
-  $("ttEntry").innerHTML = `<div class="head">${edit ? `Edit match ${UI.ttEdit + 1}` : "Add match"}</div>
+  // Support bonus: a new match takes today's (and changing it changes today's); editing a match
+  // changes only that match's. Blank on an old match = not recorded, counted as today's.
+  const sbv = edit ? edit.sb ?? "" : root.tt.sb;
+  $("ttEntry").innerHTML = `<div class="head" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${edit ? `Edit match ${UI.ttEdit + 1}` : "Add match"}
+      <label for="ttsb" style="margin:0 0 0 auto">Support bonus %</label><input id="ttsb" class="mini" type="number" min="0" max="100" step="0.01" value="${sbv}" style="width:80px"></div>
     ${ready ? `<div class="ttgrid">${DISTS.map((d, di) => `<div><div class="lbl">${d.n}</div>
       ${src.map((e, j) => e.di === di ? `<div class="ttrow"><button class="acet${e.a ? " on" : ""}" tabindex="-1" data-act="ttace" data-di="${di}" data-j="${j}" title="Ace for this match only. Defaults to the lineup's ace; click another runner to record them instead, without changing the lineup.">A</button><span class="nm" title="${esc(UBY[e.id].n + " · " + UBY[e.id].t)}">${esc(UBY[e.id].n)}</span>
         <input class="mini pl" inputmode="numeric" placeholder="#" data-tt="pl" data-j="${j}" value="${fmt(e.pl || "")}">
@@ -2316,8 +2340,14 @@ function ttSave() {
   const ace = j => view.querySelector(`button[data-act="ttace"][data-j="${j}"]`).classList.contains("on") ? 1 : 0;
   const e = src.map((x, j) => ({id: x.id, di: x.di, sc: Math.round(+val("sc", j)), pl: Math.round(+val("pl", j)), v: edit ? (x.v || 1) : curV(x.id), a: ace(j)}));
   const bad = e.filter(x => !(x.sc > 0) || !(x.pl >= 1 && x.pl <= 18)).length;
-  if (bad) { drawTtEntry(`${bad} of 15 rows need a score and a placement.`); return; }
-  if (edit) edit.e = e; else R.push({t: Date.now(), e});
+  // Message in place: redrawing the form would throw away everything typed so far.
+  if (bad) {
+    const box = $("ttEntry"), m = box.querySelector(".err") || box.appendChild(document.createElement("div"));
+    m.className = "err"; m.textContent = `${bad} of 15 rows need a score and a placement.`; return;
+  }
+  const sb = sbOk($("ttsb").value);
+  if (edit) { edit.e = e; if (sb != null) edit.sb = sb; else delete edit.sb; }
+  else { root.tt.sb = sb ?? 0; R.push({t: Date.now(), sb: root.tt.sb, e}); }
   UI.ttEdit = null; save(); drawTrials();
 }
 
@@ -2476,6 +2506,12 @@ function onClick(e) {
       save(); drawTrials(); break;
     }
     case "ttedit": UI.ttEdit = i; drawTrials(); $("ttEntry").scrollIntoView({behavior: "smooth", block: "start"}); break;
+    // Stale history: every match goes; the lineup, copy numbers and support bonus stay.
+    case "ttclear":
+      if (confirm(`Delete all ${root.tt.rounds.length} matches? The lineup and copy numbers stay.`)) {
+        root.tt.rounds = []; root.tt.done = {}; UI.ttEdit = null; save(); drawTrials();
+      }
+      break;
     case "ttdel":
       if (confirm(`Delete match ${i + 1}?`)) {
         root.tt.rounds.splice(i, 1);
@@ -2513,6 +2549,8 @@ function msg(t, bad) { const m = $("dmsg"); if (m) m.innerHTML = `<div class="${
 function onChange(e) {
   const el = e.target, a = el.dataset.act, id = el.dataset.id, i = +el.dataset.i, v = el.value;
   if (el.dataset.cfg) { setCfg(el.dataset.cfg, el); return; }
+  // Today's support bonus (not while editing an old match, whose bonus is saved with it).
+  if (el.id === "ttsb") { if (UI.ttEdit == null) { root.tt.sb = sbOk(v) ?? 0; save(); drawTrials(true); } return; }
   if (el.id === "impf") {
     const f = el.files[0]; if (!f) return;
     f.text().then(t => {

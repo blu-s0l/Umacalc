@@ -28,8 +28,9 @@ Umamusume: Pretty Derby (Global). One `index.html` in the house style from
   - *Evolution* (GameTora `pre_evo`): each card's P3 and P5 gold potential skills can evolve at the
     end of a career, some with two branches. data.js `u.ev = [[old, evolved, onGlobal]]`; once the
     potential level unlocks the old skill, the slot counts the evolved branch worth most there.
-    Always assumed (no cost). None is on Global yet, so it only shows with Include JP-only until a
-    data refresh after GameTora marks them released. Aptitudes never change with evolution.
+    Always assumed (no cost), and counted on Global ahead of release (Steve: due within a day or
+    so), ignoring the data's Global flag. Names stay GameTora's fan translations until a data
+    refresh after Global release. Aptitudes never change with evolution.
   - *Skill kinds* (build_data `skill_kind`, from effect types): acceleration 31, velocity 27/22/48,
     recovery 9, gate 10, passive stat 1-5, navigation 6/8/13/14/28/29/35, debuff = a negative
     effect aimed at others; plus the race phase from the conditions (late: final corner, last

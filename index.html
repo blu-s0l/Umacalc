@@ -1046,9 +1046,10 @@ function skVal(s, di, dist, style, ground) {
   const vs = [...(s[5] || "o")].map(k => (c.sv[k] ?? c.sv.o) * (SK_TIME[k] ? SK_TIME[k][ti] : 1) * (k === "h" ? SK_HEAL[di] : 1)).sort((a, b) => b - a);
   return (s[1] >= 2 ? c.skG : c.skN) * vs.reduce((a, v, i) => a + (i ? v / 2 : v), 0);
 }
-// Evolutions a trainee can reach: old potential skill → evolved branches (Global ones, or all of
-// them with Include JP-only on). Evolving costs nothing extra, so it is always assumed.
-const evoOf = u => { const m = new Map(); for (const [old, nw, gl] of u.ev || []) if ((gl || root.set.jp) && D.skills[nw]) m.set(old, (m.get(old) || []).concat(nw)); return m; };
+// Evolutions a trainee can reach: old potential skill → evolved branches. Evolving costs nothing
+// extra, so it is always assumed. Counted on Global too, ahead of release (Steve, 2026-11-29:
+// expected within a day or so), whatever the data's Global flag (u.ev[i][2]) says.
+const evoOf = u => { const m = new Map(); for (const [old, nw] of u.ev || []) if (D.skills[nw]) m.set(old, (m.get(old) || []).concat(nw)); return m; };
 // Skills a trainee brings to a slot: its unique and innate skills plus the potential skills its
 // potential level has unlocked, each evolved where it can be (the branch worth most in this slot).
 // Each counts by its Skill value where it can fire; a skill tied to a distance, style or surface
@@ -2392,7 +2393,7 @@ VIEWS.settings = () => {
     base: "Points per base-stat point above 85 at your star level, weighted by the race's stats. A light tiebreak.",
     skN: "Points for each of the trainee's own normal skills that can fire in the slot, times its Skill value. A skill tied to a distance, style or surface counts only where it fits.",
     skG: "Points for each of the trainee's own gold, unique or evolved skills that can fire in the slot, times its Skill value. Potential skills that can evolve always count as evolved.",
-    sv: "What each kind of skill is worth, times Normal or Gold skill. Timing scales it: acceleration ×1.2 at the late-race start, ×1 at the start, ×0.5 mid-race; velocity ×1.2 late, ×0.6 early; recovery ×0.8 late. Recovery also scales by race: Sprint ×0.4, Mile and Dirt ×0.7, Long ×1.3. A skill with several kinds counts its best in full, the rest at half.",
+    sv: "What each kind of skill is worth, times Normal or Gold skill. Timing scales it: acceleration ×1.2 at the late-race start, ×1 at the start, ×0.5 mid-race; velocity ×1.2 late, ×0.6 early; recovery ×0.8 late. Recovery also scales by race: Sprint ×0.4, Mile and Dirt ×0.7, Medium ×1, Long ×1.3. A skill with several kinds counts its best in full, the rest at half.",
     skU: "Points per 100 Team Trials points a unique skill activation earns above a 1★'s, wherever the unique can fire. Per activation: 1★ 1,900, 2★ 2,000, 3★ 2,400, 4★ 2,500, 5★ 2,600 (all career level-ups assumed). At 1, a 5★ gets +7 and a 3★ +5.",
     grade: "Multiplier on a slot's score for each of its three aptitudes: surface, distance and style. A is 1; anything below A costs points.",
     w: "How much each stat counts in each race, for base stats and growth bonuses alike. Only the ratios within a row matter.",
